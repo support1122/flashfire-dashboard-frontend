@@ -1,3 +1,4 @@
+import { GULF_COUNTRY_BY_CURRENCY } from "../utils/gulfCountries";
 import React, { useState, useContext, useEffect } from "react";
 import { Pencil, Save, X, Copy, Check } from "lucide-react";
 import { useUserProfile, UserProfile } from "../state_management/ProfileContext";
@@ -486,6 +487,8 @@ export default function ProfilePage() {
         if (sym === '£') return 'Are you eligible to work in United Kingdom?';
         if (sym === '€') return 'Are you eligible to work in Europe?';
         if (sym === '₹') return null;
+        const gulfCountry = GULF_COUNTRY_BY_CURRENCY[sym.trim()];
+        if (gulfCountry) return `Are you eligible to work in ${gulfCountry}?`;
         return 'Are you eligible to work in United States?';
     })();
     // Older records store the salary without a currency symbol; show it with the
@@ -498,6 +501,7 @@ export default function ProfilePage() {
         if (!sym) return v;
         if (sym === 'CAD') return `CA$${v}`;
         if (sym === 'AUD') return `AU$${v}`;
+        if (GULF_COUNTRY_BY_CURRENCY[sym]) return `${sym} ${v}`;
         return `${sym}${v}`;
     };
 
@@ -637,11 +641,12 @@ export default function ProfilePage() {
             // Prefix currency symbol onto expectedSalaryRange if editing professional section
             if (editingSection === "professional" && dataToSave.expectedSalaryRange) {
                 const raw = String(dataToSave.expectedSalaryRange).trim();
-                if (raw && !/^[£$₹€]|^CA\$|^AU\$/.test(raw)) {
+                if (raw && !/^[£$₹€]|^CA\$|^AU\$|^(AED|SAR|QAR|KWD|BHD|OMR) ?/.test(raw)) {
                     const amt = String(ctx?.userDetails?.amountPaid || '');
                     const sym = amt.match(/^([^0-9]+)/)?.[1];
                     if (sym === 'CAD') dataToSave.expectedSalaryRange = `CA$${raw}`;
                     else if (sym === 'AUD') dataToSave.expectedSalaryRange = `AU$${raw}`;
+                    else if (sym && /^(AED|SAR|QAR|KWD|BHD|OMR)/.test(sym)) dataToSave.expectedSalaryRange = `${sym.trim()} ${raw}` as typeof dataToSave.expectedSalaryRange;
                     else if (sym) dataToSave.expectedSalaryRange = `${sym}${raw}`;
                 }
             }
@@ -1102,7 +1107,7 @@ export default function ProfilePage() {
                                         type="text"
                                         value={(() => {
                                             const v = editData.expectedSalaryRange || '';
-                                            return v.replace(/^[£$₹€]|^CA\$|^AU\$/, '');
+                                            return v.replace(/^[£$₹€]|^CA\$|^AU\$|^(AED|SAR|QAR|KWD|BHD|OMR) ?/, '');
                                         })()}
                                         onChange={(e) =>
                                             setEditData({ ...editData, expectedSalaryRange: e.target.value })

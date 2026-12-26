@@ -1445,6 +1445,7 @@
 //   );
 // }
 
+import { GULF_COUNTRY_BY_CURRENCY } from "../utils/gulfCountries";
 import PhoneInput from "./PhoneInput";
 import { parsePhone } from "../utils/countryDialCodes";
 import React, { useContext, useMemo, useState, useEffect } from "react";
@@ -1575,7 +1576,7 @@ const initialData: FormData = {
   referredBy: '',              // optional
 };
 
-const VISA_OPTIONS = ["CPT", "F1", "F1 OPT", "F1 STEM OPT", "H1B", "Green Card", "U.S. Citizen", "Canadian Citizen", "Permanent Resident (PR)", "Post-Graduation Work Permit (PGWP)", "Open Work Permit (OWP)", "Employer-Specific (Closed) Work Permit", "Study Permit", "Student Visa", "Short-term Study Visa", "Graduate Visa", "Skilled Worker Visa", "Global Talent Visa", "Australian Citizen", "Student Visa (subclass 500)", "Temporary Graduate Visa (subclass 485)", "Skilled Independent (subclass 189)", "Skilled Nominated (subclass 190)", "Skilled Work Regional (subclass 491)", "Employer Sponsored (subclass 482)", "Working Holiday (subclass 417/462)", "Other"];
+const VISA_OPTIONS = ["CPT", "F1", "F1 OPT", "F1 STEM OPT", "H1B", "Green Card", "U.S. Citizen", "Canadian Citizen", "Permanent Resident (PR)", "Post-Graduation Work Permit (PGWP)", "Open Work Permit (OWP)", "Employer-Specific (Closed) Work Permit", "Study Permit", "Student Visa", "Short-term Study Visa", "Graduate Visa", "Skilled Worker Visa", "Global Talent Visa", "Australian Citizen", "Student Visa (subclass 500)", "Temporary Graduate Visa (subclass 485)", "Skilled Independent (subclass 189)", "Skilled Nominated (subclass 190)", "Skilled Work Regional (subclass 491)", "Employer Sponsored (subclass 482)", "Working Holiday (subclass 417/462)", "Employment Visa", "Residence Permit / Iqama", "Golden Visa", "Dependent Visa", "GCC National", "Other"];
 const EXPERIENCE_OPTIONS = ["0-2 Years", "2-4 Years", "4-6 Years", "6-8 Years", "8+ Years"];
 const SALARY_OPTIONS = ["60k-100k", "100k-150k", "150k-200k", "Other"];
 const EMPLOYMENT_TYPE_OPTIONS = ["Full-time", "Part-time", "Contract", "Internship"] as const;
@@ -2231,11 +2232,12 @@ const submitForm = async () => {
     const { coverLetterFile, resumeFile, transcriptFile, ...payload } = data;
 
     // Prefix currency symbol onto salary before saving so the DB value is self-contained
-    if (payload.expectedSalaryRange && !/^[£$₹€]|^CA\$|^AU\$/.test(payload.expectedSalaryRange)) {
+    if (payload.expectedSalaryRange && !/^[£$₹€]|^CA\$|^AU\$|^(AED|SAR|QAR|KWD|BHD|OMR) ?/.test(payload.expectedSalaryRange)) {
       const amt = String(ctx?.userDetails?.amountPaid || '');
       const sym = amt.match(/^([^0-9]+)/)?.[1];
       if (sym === 'CAD') payload.expectedSalaryRange = `CA$${payload.expectedSalaryRange}`;
       else if (sym === 'AUD') payload.expectedSalaryRange = `AU$${payload.expectedSalaryRange}`;
+      else if (sym && /^(AED|SAR|QAR|KWD|BHD|OMR)/.test(sym)) payload.expectedSalaryRange = `${sym.trim()} ${payload.expectedSalaryRange}`;
       else if (sym) payload.expectedSalaryRange = `${sym}${payload.expectedSalaryRange}`;
     }
 
@@ -2364,6 +2366,7 @@ const handleSubmit = () => {
                       if (sym === '₹') return 'India';
                       if (sym === 'CAD') return 'Canada';
                       if (sym === 'AUD') return 'Australia';
+                      if (sym && GULF_COUNTRY_BY_CURRENCY[sym]) return GULF_COUNTRY_BY_CURRENCY[sym];
                       return 'United States';
                     })()}
                     value={data.contactNumber}

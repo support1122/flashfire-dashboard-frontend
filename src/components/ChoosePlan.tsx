@@ -2,9 +2,15 @@ import { useContext, useEffect } from "react";
 import { X, ArrowUpRight, Plus, CheckCircle2 } from "lucide-react";
 import { UserContext } from "../state_management/UserContext";
 import { PAGE_CONTAINER, PAGE_MAIN } from "../styles/layout";
+import gulfPricing from "../data/gulfPricing.json";
 
 type PlanKey = "prime" | "ignite" | "professional" | "executive";
-type Currency = "USD" | "CAD" | "GBP" | "AUD" | "EUR";
+type GulfCurrency = "AED" | "SAR" | "QAR" | "KWD" | "BHD" | "OMR";
+type Currency = "USD" | "CAD" | "GBP" | "AUD" | "EUR" | GulfCurrency;
+
+// Gulf prices are keyed by the USD price; links by product (see gulfPricing.json).
+const GULF_PRICES: Record<string, Record<string, number>> = gulfPricing.prices;
+const GULF_LINKS: Record<string, string> = gulfPricing.links;
 
 const PLAN_LABELS: Record<PlanKey, string> = {
   prime: "Prime", ignite: "Ignite", professional: "Professional", executive: "Executive",
@@ -19,7 +25,7 @@ const PLAN_FEATURES: Record<PlanKey, string[]> = {
   executive: ["Cover Letter Included", "Emailing Recruiters", "Portfolio Website"],
 };
 
-const CURRENCY_SYMBOL: Record<Currency, string> = { USD: "$", CAD: "CA$", GBP: "£", AUD: "AU$", EUR: "€" };
+const CURRENCY_SYMBOL: Record<Currency, string> = { USD: "$", CAD: "CA$", GBP: "£", AUD: "AU$", EUR: "€", AED: "AED ", SAR: "SAR ", QAR: "QAR ", KWD: "KWD ", BHD: "BHD ", OMR: "OMR " };
 
 // Upgrade links: { to, priceUSD, priceCAD, priceGBP, urlUSD, urlCAD, urlGBP }
 // priceAUD / urlAUD (and priceEUR / urlEUR) are optional: until they are filled in, those clients see "Coming soon".
@@ -108,12 +114,16 @@ function detectCurrency(currency: string | undefined): Currency {
   if (c === "GBP") return "GBP";
   if (c === "AUD") return "AUD";
   if (c === "EUR") return "EUR";
+  if (c in GULF_PRICES) return c as GulfCurrency;
   return "USD";
 }
 
 type PriceRow = { priceUSD: number; priceCAD: number; priceGBP: number; urlUSD: string; urlCAD: string; urlGBP: string; priceAUD?: number; urlAUD?: string; priceEUR?: number; urlEUR?: string };
 
-function pickPrice(row: PriceRow, currency: Currency): { price: number | undefined; url: string | undefined } {
+function pickPrice(row: PriceRow, currency: Currency, product: string): { price: number | undefined; url: string | undefined } {
+  if (currency in GULF_PRICES) {
+    return { price: GULF_PRICES[currency][row.priceUSD], url: GULF_LINKS[`${currency}_${product}`] };
+  }
   if (currency === "CAD") return { price: row.priceCAD, url: row.urlCAD };
   if (currency === "GBP") return { price: row.priceGBP, url: row.urlGBP };
   if (currency === "AUD") return { price: row.priceAUD, url: row.urlAUD };
@@ -193,7 +203,7 @@ export default function ChoosePlan({ open, onClose, inline = false }: Props) {
               {upgradesRaw.map((row) => {
                 const { to } = row;
                 const isPopular = to === "executive";
-                const { price, url: rawUrl } = pickPrice(row, currency);
+                const { price, url: rawUrl } = pickPrice(row, currency, `UPGRADE_${currentPlan}_${to}`);
                 const url = rawUrl ? withEmail(rawUrl, email) : PENDING_URL;
                 return (
                   <div key={to} className={`relative overflow-hidden border border-gray-900 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] ${isPopular ? "" : "bg-white"}`}>
@@ -222,11 +232,11 @@ export default function ChoosePlan({ open, onClose, inline = false }: Props) {
                         <div className="flex flex-col items-end gap-2 flex-shrink-0">
                           <div className="text-right">
                             <div className="text-2xl font-extrabold text-gray-900">{price != null ? `${sym}${price}` : "—"}</div>
-                            <div className="text-[10px] text-gray-400">{price != null ? "upgrade price" : "coming soon"}</div>
+                            <div className="text-[10px] text-gray-400">{rawUrl ? "upgrade price" : "coming soon"}</div>
                           </div>
                           <a href={url} target="_blank" rel="noopener noreferrer"
                             className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap bg-gray-900 hover:bg-gray-800 text-white">
-                            {price != null ? "Upgrade" : "Coming soon"} <ArrowUpRight className="w-3 h-3" />
+                            {rawUrl ? "Upgrade" : "Coming soon"} <ArrowUpRight className="w-3 h-3" />
                           </a>
                         </div>
                       </div>
@@ -249,7 +259,7 @@ export default function ChoosePlan({ open, onClose, inline = false }: Props) {
             {boostersRaw.map((row, i) => {
               const { apps } = row;
               const isBest = i === 2;
-              const { price, url: rawUrl } = pickPrice(row, currency);
+              const { price, url: rawUrl } = pickPrice(row, currency, `ADDON_${apps}_${row.priceUSD}`);
               const url = rawUrl ? withEmail(rawUrl, email) : PENDING_URL;
               return (
                 <a key={apps} href={url} target="_blank" rel="noopener noreferrer"
@@ -265,13 +275,17 @@ export default function ChoosePlan({ open, onClose, inline = false }: Props) {
                     <span className="text-lg font-extrabold text-gray-900">{price != null ? `${sym}${price}` : "—"}</span>
                   </div>
                   <span className={`mt-2 text-[11px] font-bold px-2.5 py-0.5 border transition-colors ${isBest ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-900 border-gray-300 group-hover:bg-gray-900 group-hover:text-white"}`}>
-                    {price != null ? "Add On" : "Coming soon"}
+                    {rawUrl ? "Add On" : "Coming soon"}
                   </span>
                 </a>
               );
             })}
           </div>
         </section>
+
+        {["KWD", "BHD", "OMR"].includes(currency) && (
+          <p className="text-xs text-gray-500 text-center">Checkout is charged in AED at the equivalent amount.</p>
+        )}
 
         {/* Footer */}
         <p className="text-xs text-gray-400 text-center pb-2">
