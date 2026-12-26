@@ -3,6 +3,9 @@ import { Check, Copy, KeyRound, RefreshCw } from "lucide-react";
 import { UserContext } from "../state_management/UserContext";
 import { isOpsRole, useOperationsStore } from "../state_management/Operations";
 
+// Only for Auto Apply extensions older than 1.19. Newer ones ask for the
+// operator's own 6-digit code (admin panel > Session Management) instead.
+//
 // The SpeedyApply access code for this client, shown to operators only (the
 // backend also refuses it to a client's own login). The extension's sign-in asks
 // for it on top of the dashboard email and password. The backend issues it on first
@@ -127,7 +130,7 @@ const ExtensionAccessCode: React.FC = () => {
               <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
             </button>
           </div>
-          <span className="text-xs text-gray-500">SpeedyApply code · expires {formatExpiry(data.expiresAt)}</span>
+          <span className="text-xs text-gray-500">Old extension code (before 1.19) · expires {formatExpiry(data.expiresAt)}</span>
         </div>
       )}
     </div>
