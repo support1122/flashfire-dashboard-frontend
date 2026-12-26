@@ -14,6 +14,10 @@ import RecruiterEmailGroups from './Operations/RecruiterEmailGroups';
 import AssignResumeModal from '../../Admin/AssignResumeModal';
 import ActivityMonitor from './ActivityMonitor';
 import SpendCharts from './SpendCharts';
+import AutofillOperators from './AutofillOperators';
+import { createAutofillCode } from '../utils/autofillCodes';
+
+type KeyTarget = 'optimizer' | 'dashboard' | 'extension' | 'autofill';
 
 interface User {
   id: string;
@@ -109,8 +113,10 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
   const [sessionKeyForm, setSessionKeyForm] = useState({
     username: '',
     duration: 720,
-    target: 'optimizer' as 'optimizer' | 'dashboard' | 'extension'
+    target: 'optimizer' as KeyTarget
   });
+  const [autofillForm, setAutofillForm] = useState({ email: '', generatedCode: '', error: '', busy: false });
+  const [autofillRefresh, setAutofillRefresh] = useState(0);
   const [extensionForm, setExtensionForm] = useState({ name: '', generatedCode: '' });
   const [codeCopied, setCodeCopied] = useState(false);
 
@@ -289,6 +295,7 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
     if (showGenerateSessionKey) {
       setSessionKeyForm({ username: '', duration: 720, target: 'optimizer' });
       setExtensionForm({ name: '', generatedCode: '' });
+      setAutofillForm({ email: '', generatedCode: '', error: '', busy: false });
       setCodeCopied(false);
     }
   }, [showGenerateSessionKey]);
@@ -338,7 +345,35 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
     }
   };
 
+  // 6-digit code for the Auto Apply extension. No duration: it works until deleted.
+  const handleGenerateAutofillCode = async () => {
+    setAutofillForm((prev) => ({ ...prev, error: '', busy: true }));
+    try {
+      if (!API_DASHBOARD) throw new Error('Dashboard API not configured.');
+      const { code } = await createAutofillCode(API_DASHBOARD, token, autofillForm.email.trim());
+      setAutofillForm((prev) => ({ ...prev, generatedCode: code, busy: false }));
+      setAutofillRefresh((n) => n + 1);
+    } catch (error) {
+      console.error('Failed to generate auto fill code:', error);
+      setAutofillForm((prev) => ({ ...prev, busy: false, error: error instanceof Error ? error.message : 'Failed to generate the code' }));
+    }
+  };
+
+  const copyAutofillCode = async () => {
+    try {
+      await navigator.clipboard.writeText(autofillForm.generatedCode);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2000);
+    } catch (error) {
+      console.error('Copy failed:', error);
+    }
+  };
+
   const handleGenerateSessionKey = async () => {
+    if (sessionKeyForm.target === 'autofill') {
+      if (!autofillForm.generatedCode && !autofillForm.busy) await handleGenerateAutofillCode();
+      return;
+    }
     try {
       if (sessionKeyForm.target === 'extension') {
         if (!extensionForm.name.trim()) {
@@ -576,7 +611,7 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
         {/* Tab Navigation */}
         <div className="bg-white/70 backdrop-blur-sm rounded-3xl shadow-xl border border-white/20 mb-8">
           <div className="border-b border-gray-200/50">
-            <nav className="flex space-x-1 px-6">
+            <nav className="flex space-x-1 px-6 overflow-x-auto">
               {[
                 { key: 'overview', label: 'Overview', icon: BarChart3 },
                 { key: 'users', label: 'User Management', icon: Users },
@@ -738,6 +773,8 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
                     </div>
                   )}
                 </div>
+
+                {API_DASHBOARD && <AutofillOperators apiBase={API_DASHBOARD} token={token} refreshKey={autofillRefresh} />}
 
                 {/* Session Keys - Fixed Height with Scroll */}
                 <div className="bg-white/70 backdrop-blur-sm rounded-3xl shadow-xl border border-white/20 p-6">
@@ -1221,19 +1258,60 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
                     <select
                       value={sessionKeyForm.target}
                       onChange={(e) => {
-                        const nextTarget = e.target.value as 'optimizer' | 'dashboard' | 'extension';
+                        const nextTarget = e.target.value as KeyTarget;
                         setSessionKeyForm({ ...sessionKeyForm, target: nextTarget });
                         if (nextTarget !== 'extension') setExtensionForm({ name: '', generatedCode: '' });
+                        if (nextTarget !== 'autofill') setAutofillForm({ email: '', generatedCode: '', error: '', busy: false });
                       }}
                       className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                     >
                       <option value="optimizer">Optimizer</option>
                       <option value="dashboard">Dashboard</option>
                       <option value="extension">Extension</option>
+                      <option value="autofill">Auto Fill Extension</option>
                     </select>
                   </div>
 
-                  {sessionKeyForm.target === 'extension' ? (
+                  {sessionKeyForm.target === 'autofill' ? (
+                    <>
+                      <div>
+                        <label htmlFor="autofill-email" className="block text-sm font-medium text-gray-700 mb-2">Operator email</label>
+                        <div className="relative">
+                          <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                          <input
+                            id="autofill-email"
+                            type="email"
+                            required
+                            readOnly={!!autofillForm.generatedCode}
+                            value={autofillForm.email}
+                            onChange={(e) => setAutofillForm((prev) => ({ ...prev, email: e.target.value, error: '' }))}
+                            className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="operator@example.com"
+                          />
+                        </div>
+                        <p className="text-xs text-gray-500 mt-1">Only shows who is applying. It is not a login and is separate from the client's email.</p>
+                      </div>
+                      {autofillForm.error && <p role="alert" className="text-sm text-red-600">{autofillForm.error}</p>}
+                      {autofillForm.generatedCode && (
+                        <div>
+                          <p className="block text-sm font-medium text-gray-700 mb-2">6-digit code</p>
+                          <div className="flex items-center justify-between px-4 py-3 border border-gray-200 rounded-xl bg-gray-50">
+                            <output className="font-mono text-2xl tracking-widest text-gray-900">{autofillForm.generatedCode}</output>
+                            <button
+                              type="button"
+                              onClick={copyAutofillCode}
+                              className="p-1.5 rounded-lg hover:bg-gray-200 transition-colors"
+                              title="Copy code"
+                              aria-label={codeCopied ? 'Copied' : 'Copy code'}
+                            >
+                              {codeCopied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4 text-gray-500" />}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <p className="text-xs text-gray-500">No expiry. The code works until you delete it under Session Management.</p>
+                    </>
+                  ) : sessionKeyForm.target === 'extension' ? (
                     <>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">Operator name</label>
@@ -1322,9 +1400,17 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
                     }}
                     className="flex-1 px-4 py-3 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 transition-colors"
                   >
-                    {extensionForm.generatedCode ? 'Close' : 'Cancel'}
+                    {extensionForm.generatedCode || autofillForm.generatedCode ? 'Close' : 'Cancel'}
                   </button>
-                  {sessionKeyForm.target === 'extension' && extensionForm.generatedCode ? (
+                  {sessionKeyForm.target === 'autofill' && autofillForm.generatedCode ? (
+                    <button
+                      type="button"
+                      onClick={copyAutofillCode}
+                      className="flex-1 px-4 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all duration-300 shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
+                    >
+                      {codeCopied ? <><Check className="h-4 w-4" /> Copied!</> : <><Copy className="h-4 w-4" /> Copy code</>}
+                    </button>
+                  ) : sessionKeyForm.target === 'extension' && extensionForm.generatedCode ? (
                     <>
                       <button
                         type="button"
@@ -1357,7 +1443,7 @@ export default function AdminDashboard({ token, onLogout, onSwitchToResumeBuilde
                       type="submit"
                       className="flex-1 px-4 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all duration-300 shadow-lg hover:shadow-xl"
                     >
-                      {sessionKeyForm.target === 'extension' ? 'Generate & copy code' : 'Generate Key'}
+                      {sessionKeyForm.target === 'extension' ? 'Generate & copy code' : sessionKeyForm.target === 'autofill' ? (autofillForm.busy ? 'Generating...' : 'Generate Code') : 'Generate Key'}
                     </button>
                   )}
                 </div>
