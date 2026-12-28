@@ -2,6 +2,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { AlertCircle, Loader2, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Zap } from 'lucide-react';
 import { TokenManager } from '../../utils/tokenManager.ts';
 import { toastUtils } from '../../utils/toast.ts';
+import SecretKeyModal from '../SecretKeyModal.tsx';
+import AutofillActivity from './AutofillActivity.tsx';
+import LoadMore from './LoadMore.tsx';
+import SourceChip from './SourceChip.tsx';
+import { ALL_BOARDS, BOARD_NAMES, boardName, focusRing, formatDay, inputClass, mainButton, quietButton } from './autofillUi.ts';
 
 // Operations > Auto fill: what the FlashFire Auto Apply extension has learned for
 // this client, and the place to correct it. The extension sends every answer given
@@ -9,13 +14,16 @@ import { toastUtils } from '../../utils/toast.ts';
 // change made here is on the next form.
 //
 // Auth is the client session Operations opened (the bearer token). It names the
-// client, so no email is sent to choose one, and a client's own login gets 403.
+// client and the operator, so neither is sent, and a client's own login gets 403.
+// The key asked for on every save only guards against edits by mistake: it ships in
+// the page, so it is not what keeps anyone out.
 
 export interface AutofillAnswersProps {
   apiBaseUrl: string;
   clientEmail: string;
   clientName?: string;
-  operatorEmail: string;
+  /** Asked for before every change is saved. */
+  secretKey: string;
 }
 
 type AnswerSource = 'typed' | 'corrected' | 'dashboard' | 'filled' | 'profile' | '';
@@ -60,69 +68,8 @@ interface AnswersData {
   answers: LearnedAnswer[];
 }
 
-const ALL_BOARDS = '*';
-// Names for the board ids the extension uses. Any other board is a company's own
-// site and is shown by its host name.
-const BOARD_NAMES: Record<string, string> = {
-  greenhouse: 'Greenhouse',
-  workday: 'Workday',
-  lever: 'Lever',
-  ashby: 'Ashby',
-  workable: 'Workable',
-  smartrecruiters: 'SmartRecruiters',
-  icims: 'iCIMS',
-  oracle: 'Oracle HCM',
-  successfactors: 'SuccessFactors',
-  bamboohr: 'BambooHR',
-  jobvite: 'Jobvite',
-  taleo: 'Taleo',
-  personio: 'Personio',
-  teamtailor: 'Teamtailor',
-  recruitee: 'Recruitee',
-  jazzhr: 'JazzHR',
-  breezy: 'Breezy HR',
-  adp: 'ADP',
-  ultipro: 'UltiPro / UKG',
-  dayforce: 'Dayforce',
-  paylocity: 'Paylocity',
-  rippling: 'Rippling',
-  seek: 'Seek',
-};
-const boardName = (board: string) =>
-  board === ALL_BOARDS ? 'All job boards' : BOARD_NAMES[board] || (board.includes('.') ? board : board.charAt(0).toUpperCase() + board.slice(1));
-
-const SOURCES: Record<string, { label: string; tone: string; title: string }> = {
-  typed: { label: 'Typed on a form', tone: 'border-sky-200 bg-sky-50 text-sky-800', title: 'A person answered this on an application' },
-  corrected: { label: 'Corrected', tone: 'border-amber-200 bg-amber-50 text-amber-800', title: 'A person changed what autofill had filled' },
-  dashboard: { label: 'Set here', tone: 'border-emerald-200 bg-emerald-50 text-emerald-800', title: 'An operator set this in the dashboard' },
-  filled: { label: 'Filled by autofill', tone: 'border-gray-200 bg-gray-50 text-gray-600', title: 'Autofill gave this answer and nobody changed it' },
-  profile: { label: 'Client profile', tone: 'border-gray-200 bg-gray-50 text-gray-600', title: 'From the client profile, nothing newer was learned' },
-};
-
 const PAGE_SIZE = 50;
-const focusRing = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2';
-const inputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-200 disabled:cursor-not-allowed disabled:bg-gray-50';
-const quietButton = `inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
-const mainButton = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
-
-function formatDay(iso: string | null): string {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 const answerText = (answer: string | string[]) => (Array.isArray(answer) ? answer.join(', ') : answer);
-
-function SourceChip({ source }: { source: AnswerSource }) {
-  const s = SOURCES[source];
-  if (!s) return null;
-  return (
-    <span title={s.title} className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${s.tone}`}>
-      {s.label}
-    </span>
-  );
-}
 
 /** One client detail: the value autofill uses, editable in place. */
 function DetailRow({
@@ -203,8 +150,9 @@ function DetailRow({
 
 type Editing = { kind: 'add' } | { kind: 'edit'; answer: LearnedAnswer } | { kind: 'delete'; answer: LearnedAnswer } | { kind: 'reset'; detail: ClientDetail };
 
-const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }: AutofillAnswersProps) => {
+const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, secretKey }: AutofillAnswersProps) => {
   const ids = useId();
+  const [view, setView] = useState<'answers' | 'activity'>('answers');
   const [data, setData] = useState<AnswersData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -216,6 +164,10 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
   const [form, setForm] = useState({ question: '', answer: '', board: ALL_BOARDS });
   const [formError, setFormError] = useState('');
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  // The change waiting for the secret key.
+  const [pending, setPending] = useState<{ run: () => void } | null>(null);
+  const [keyError, setKeyError] = useState('');
+  const keyDialogRef = useRef<HTMLDialogElement | null>(null);
   // Answers for a client who is no longer on screen are dropped.
   const activeClient = useRef(clientEmail);
 
@@ -259,19 +211,48 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
     activeClient.current = clientEmail;
     setData(null);
     setEditing(null);
+    setPending(null);
     setSearch('');
     setBoardFilter('');
     setLimit(PAGE_SIZE);
     if (clientEmail) void load();
   }, [clientEmail, load]);
 
-  // Drive the native dialog from state so Escape and the buttons agree.
+  // Drive the native dialog from state so Escape and the buttons agree. React's
+  // autoFocus runs before the dialog is on screen, so the field is focused here.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (editing && !dialog.open) dialog.showModal();
+    if (editing && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>('[data-first-field]')?.focus();
+    }
     else if (!editing && dialog.open) dialog.close();
   }, [editing]);
+
+  // Its own dialog, so it opens on top of the edit dialog.
+  useEffect(() => {
+    const dialog = keyDialogRef.current;
+    if (!dialog) return;
+    if (pending && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector('input')?.focus();
+    }
+    else if (!pending && dialog.open) dialog.close();
+  }, [pending]);
+
+  const askForKey = (run: () => void) => {
+    setKeyError('');
+    setPending({ run });
+  };
+  const confirmKey = (typed: string) => {
+    if (typed !== secretKey) {
+      setKeyError('Incorrect secret key. Please try again.');
+      return;
+    }
+    setPending(null);
+    pending?.run();
+  };
 
   /** Runs one change and shows the list the server sends back. True when it worked. */
   const change = async (key: string, done: string, run: () => Promise<AnswersData>, onError: (message: string) => void) => {
@@ -290,8 +271,8 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
     }
   };
 
-  const openAdd = () => {
-    setForm({ question: '', answer: '', board: ALL_BOARDS });
+  const openAdd = (question = '') => {
+    setForm({ question, answer: '', board: ALL_BOARDS });
     setFormError('');
     setEditing({ kind: 'add' });
   };
@@ -310,18 +291,18 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
     if (!editing) return;
     setFormError('');
     if (editing.kind === 'delete') {
-      void change('dialog', 'Answer deleted.', () => call('DELETE', `/${editing.answer.id}`), setFormError);
+      askForKey(() => void change('dialog', 'Answer deleted.', () => call('DELETE', `/${editing.answer.id}`), setFormError));
     } else if (editing.kind === 'reset') {
-      void change('dialog', `${editing.detail.label} is back to the client profile.`, () => call('DELETE', `/field-${editing.detail.field}`), setFormError);
+      askForKey(() => void change('dialog', `${editing.detail.label} is back to the client profile.`, () => call('DELETE', `/field-${editing.detail.field}`), setFormError));
     } else {
       const answer = editing.kind === 'edit' && editing.answer.multiple ? form.answer.split('\n').map((a) => a.trim()).filter(Boolean) : form.answer.trim();
       const target = editing.kind === 'edit' ? { id: editing.answer.id } : { question: form.question.trim() };
-      void change('dialog', 'Saved. The next form uses it.', () => call('PUT', '', { ...target, answer, board: form.board, operatorEmail }), setFormError);
+      askForKey(() => void change('dialog', 'Saved. The next form uses it.', () => call('PUT', '', { ...target, answer, board: form.board }), setFormError));
     }
   };
 
   const saveDetail = (detail: ClientDetail, value: string) =>
-    void change(`detail-${detail.field}`, `${detail.label} saved. The next form uses it.`, () => call('PUT', '', { field: detail.field, answer: value, operatorEmail }), toastUtils.error);
+    askForKey(() => void change(`detail-${detail.field}`, `${detail.label} saved. The next form uses it.`, () => call('PUT', '', { field: detail.field, answer: value }), toastUtils.error));
 
   const usedBoards = useMemo(() => [...new Set((data?.answers ?? []).map((a) => a.board))].sort((a, b) => boardName(a).localeCompare(boardName(b))), [data]);
   const boardChoices = useMemo(
@@ -343,7 +324,23 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
 
   return (
     <>
-      <div className="space-y-6">
+      <div role="group" aria-label="Auto fill view" className="mb-4 inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1">
+        {([['answers', 'Answers'], ['activity', 'Activity log']] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => setView(key)}
+            className={`rounded-md px-4 py-1.5 text-sm font-medium ${view === key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'} ${focusRing}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'activity' && <AutofillActivity key={clientEmail} apiBaseUrl={apiBaseUrl} clientName={who} onAddAnswer={openAdd} />}
+
+      <div className="space-y-6" hidden={view !== 'answers'}>
         <section aria-labelledby={`${ids}-details`} className="overflow-hidden rounded-2xl border border-orange-200/80 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50/90 to-amber-50/70 px-5 py-4">
             <div className="flex min-w-0 items-center gap-2">
@@ -394,7 +391,7 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
                     From this client&apos;s applications. An answer a person gave is used on the same job board, and fills empty fields on others. One set for all job boards is used everywhere. Essays, consent boxes and ID numbers are never kept.
                   </p>
                 </div>
-                <button type="button" onClick={openAdd} className={mainButton}>
+                <button type="button" onClick={() => openAdd()} className={mainButton}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   Add answer
                 </button>
@@ -474,13 +471,7 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
                 </li>
               ))}
             </ul>
-            {matches.length > limit && (
-              <div className="border-t border-gray-100 px-5 py-3 text-center">
-                <button type="button" onClick={() => setLimit((n) => n + PAGE_SIZE)} className={quietButton}>
-                  Show more ({matches.length - limit} left)
-                </button>
-              </div>
-            )}
+            {matches.length > limit && <LoadMore loaded={limit} label={`Show more (${matches.length - limit} left)`} onMore={() => setLimit((n) => n + PAGE_SIZE)} />}
           </section>
         )}
       </div>
@@ -521,7 +512,7 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
                     Question
                   </label>
                   {editing.kind === 'add' ? (
-                    <input id={`${ids}-q`} type="text" autoFocus required maxLength={250} value={form.question} placeholder="As the form asks it" onChange={(e) => setForm((f) => ({ ...f, question: e.target.value }))} className={inputClass} />
+                    <input id={`${ids}-q`} type="text" data-first-field={form.question ? undefined : ''} required maxLength={250} value={form.question} placeholder="As the form asks it" onChange={(e) => setForm((f) => ({ ...f, question: e.target.value }))} className={inputClass} />
                   ) : (
                     <p id={`${ids}-q`} className="break-words text-sm text-gray-600">
                       {editing.answer.question}
@@ -532,7 +523,7 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
                   <label htmlFor={`${ids}-a`} className="mb-1 block text-sm font-medium text-gray-900">
                     Answer
                   </label>
-                  <textarea id={`${ids}-a`} rows={multiple ? 4 : 2} autoFocus={editing.kind === 'edit'} required maxLength={multiple ? undefined : 300} value={form.answer} onChange={(e) => setForm((f) => ({ ...f, answer: e.target.value }))} className={`${inputClass} resize-y`} />
+                  <textarea id={`${ids}-a`} rows={multiple ? 4 : 2} data-first-field="" required maxLength={multiple ? undefined : 300} value={form.answer} onChange={(e) => setForm((f) => ({ ...f, answer: e.target.value }))} className={`${inputClass} resize-y`} />
                   <p className="mt-1 text-xs text-gray-500">{multiple ? 'One option per line, worded as on the form.' : 'For a dropdown, use the wording of the option.'}</p>
                 </div>
                 <div>
@@ -567,6 +558,18 @@ const AutofillAnswers = ({ apiBaseUrl, clientEmail, clientName, operatorEmail }:
             </div>
           </form>
         )}
+      </dialog>
+
+      <dialog
+        ref={keyDialogRef}
+        aria-label="Enter the secret key"
+        onCancel={(e) => {
+          e.preventDefault();
+          setPending(null);
+        }}
+        className="m-0 h-full max-h-none w-full max-w-none bg-transparent p-0 backdrop:bg-transparent"
+      >
+        {pending && <SecretKeyModal isOpen onClose={() => setPending(null)} onConfirm={confirmKey} error={keyError} />}
       </dialog>
     </>
   );

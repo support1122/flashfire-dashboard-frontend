@@ -2419,7 +2419,7 @@ const OperationsManagement = () => {
             apiBaseUrl={API_BASE_URL}
             clientEmail={userDetails?.email || ""}
             clientName={userDetails?.name || ""}
-            operatorEmail={operatorEmail}
+            secretKey={OPERATIONS_SECRET_KEY}
           />
         )}
 

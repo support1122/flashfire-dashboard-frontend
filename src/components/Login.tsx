@@ -350,6 +350,7 @@ interface LoginResponse {
   userDetails?: unknown
   userProfile?: unknown
   hasProfile?: boolean
+  operatorToken?: string
   user?: {
     name: string
     email: string
@@ -408,7 +409,7 @@ export default function Login() {
     } catch { /* ignore */ }
     return '/'
   }
-  const { setName, setEmailOperations, setRole, setManagedUsers, setOperatorNamesMap, reset: resetOperationsStore } = useOperationsStore()
+  const { setName, setEmailOperations, setRole, setOperatorToken, setManagedUsers, setOperatorNamesMap, reset: resetOperationsStore } = useOperationsStore()
   const userContext = useContext(UserContext)
   const setData = userContext?.setData
   const { setProfileFromApi } = useUserProfile()
@@ -551,6 +552,7 @@ export default function Login() {
           setName(data.user.name)
           setEmailOperations(data.user.email)
           setRole(data.user.role)
+          setOperatorToken(data.operatorToken || '')
           setManagedUsers(data.user.managedUsers)
           const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
           fetch(`${API_BASE_URL}/admin/list/operations`)
@@ -795,6 +797,7 @@ export default function Login() {
                   setName(data.user.name)
                   setEmailOperations(data.user.email)
                   setRole(data.user.role)
+                  setOperatorToken(data.operatorToken || '')
                   setManagedUsers(data.user.managedUsers)
                   toastUtils.dismissToast(loadingToast)
                   toastUtils.success("Welcome to Operations Dashboard!")
