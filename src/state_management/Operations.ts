@@ -12,12 +12,15 @@ interface Operations {
      name: string;
      email: string;
      role: string;
+     /** The operator's own session, sent when they open a client. */
+     operatorToken: string;
      managedUsers: ManagedUser[];
      operatorNamesMap: Record<string, string>;
 
      setName: (name: string) => void;
      setEmailOperations: (email: string) => void;
      setRole: (role: string) => void;
+     setOperatorToken: (token: string) => void;
      setManagedUsers: (users: ManagedUser[]) => void;
      addManagedUser: (user: ManagedUser) => void;
      removeManagedUser: (id: string) => void;
@@ -32,12 +35,14 @@ export const useOperationsStore = create<Operations>()(
                name: "",
                email: "",
                role: "",
+               operatorToken: "",
                managedUsers: [],
                operatorNamesMap: {},
 
                setName: (name) => set({ name }),
                setEmailOperations: (email) => set({ email }),
                setRole: (role) => set({ role }),
+               setOperatorToken: (operatorToken) => set({ operatorToken }),
                setManagedUsers: (users) => set({ managedUsers: users }),
                addManagedUser: (user) =>
                     set((state) => ({
@@ -58,6 +63,7 @@ export const useOperationsStore = create<Operations>()(
                          name: "",
                          email: "",
                          role: "",
+                         operatorToken: "",
                          managedUsers: [],
                          operatorNamesMap: {},
                     }),

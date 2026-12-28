@@ -3,6 +3,7 @@ import { useOperationsStore } from "../../state_management/Operations";
 import { useUserProfile } from "../../state_management/ProfileContext";
 import { useNavigate } from "react-router-dom";
 import { UserContext } from "../../state_management/UserContext";
+import { toastUtils } from "../../utils/toast";
 
 interface LoginResponse {
     message: string;
@@ -15,6 +16,8 @@ interface LoginResponse {
 
 export default function ManagedUsers() {
   const managedUsers = useOperationsStore((state) => state.managedUsers);
+  const operatorToken = useOperationsStore((state) => state.operatorToken);
+  const resetOperations = useOperationsStore((state) => state.reset);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [savedJobCounts, setSavedJobCounts] = useState<Record<string, number>>({});
@@ -65,12 +68,24 @@ export default function ManagedUsers() {
       const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
        const res = await fetch(`${API_BASE_URL}/operations/getUserDetails`, {
            method: "POST",
-           headers: { "Content-Type": "application/json" },
+           headers: {
+             "Content-Type": "application/json",
+             ...(operatorToken ? { Authorization: `Bearer ${operatorToken}` } : {}),
+           },
            body: JSON.stringify({ id: user._id, email: user.email }),
        });
-       const data: LoginResponse = await res.json();
-       if(data){
-        console.log("User details fetched:", data);
+       const data: LoginResponse | null = await res.json().catch(() => null);
+       if (res.status === 401) {
+        // Signed in before operators had their own session, or it ran out.
+        toastUtils.error("Please sign in to Operations again.");
+        resetOperations();
+        navigate("/login");
+        return;
+       }
+       if (!res.ok || !data?.token) {
+        toastUtils.error(data?.message || "Could not open this client. Please try again.");
+        return;
+       }
         setData({
             userDetails: data?.userDetails,
             token: data?.token || "",
@@ -98,7 +113,6 @@ export default function ManagedUsers() {
             const incompleteTodos = todosData.data.todos.filter((todo: any) => !todo.completed);
             if (incompleteTodos.length > 0) {
               // Show first TODO immediately
-              const { toastUtils } = await import('../../utils/toast');
               toastUtils.custom(`📋 TODO: ${incompleteTodos[0].title}`, 'info');
               
               // Show remaining TODOs after a delay
@@ -115,7 +129,6 @@ export default function ManagedUsers() {
         }
         
         navigate("/");
-       }
 
     } catch (error) {
       console.error("Error fetching user details:", error);
