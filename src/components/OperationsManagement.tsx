@@ -1,7 +1,8 @@
 import { useState, useEffect, useContext, useCallback, useRef } from 'react';
-import { CheckCircle2, Circle, Plus, Trash2, Calendar, Lock, X, ChevronDown, ChevronUp, Edit2, Mail, Paperclip, Send, MessageSquare, Link2, Loader2, ChevronLeft, ChevronRight, Puzzle, Check, AlertCircle, RefreshCw, BellRing } from 'lucide-react';
+import { CheckCircle2, Circle, Plus, Trash2, Calendar, Lock, X, ChevronDown, ChevronUp, Edit2, Mail, Paperclip, Send, MessageSquare, Link2, Loader2, ChevronLeft, ChevronRight, Puzzle, Check, AlertCircle, RefreshCw, BellRing, Zap } from 'lucide-react';
 import { ExclusionListEditor } from './Operations/ExclusionListEditor.tsx';
 import ClientReminders from './Operations/ClientReminders.tsx';
+import AutofillAnswers from './Operations/AutofillAnswers.tsx';
 import BaseCoverLetterCard from './Operations/BaseCoverLetterCard.tsx';
 import { UserContext } from '../state_management/UserContext.tsx';
 import { toastUtils } from '../utils/toast.ts';
@@ -79,7 +80,7 @@ const OperationsManagement = () => {
   });
   const [showAddLockPeriod, setShowAddLockPeriod] = useState(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [activeSection, setActiveSection] = useState<"operations" | "email" | "whatsapp" | "reminders">("operations");
+  const [activeSection, setActiveSection] = useState<"operations" | "email" | "whatsapp" | "autofill" | "reminders">("operations");
   const [excludedCompanies, setExcludedCompanies] = useState<string[]>([]);
   const [excludedLocations, setExcludedLocations] = useState<string[]>([]);
   const [includedCompanies, setIncludedCompanies] = useState<string[]>([]);
@@ -1165,6 +1166,21 @@ const OperationsManagement = () => {
             <MessageSquare className="w-4 h-4" />
             <span>WhatsApp Notifications</span>
           </button>
+          {/* Operators only: a client with the operator tools has no operator login. */}
+          {operatorEmail && (
+            <button
+              type="button"
+              onClick={() => setActiveSection("autofill")}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
+                activeSection === "autofill"
+                  ? "bg-orange-500 text-white shadow-md"
+                  : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              <Zap className="w-4 h-4" />
+              <span>Auto fill</span>
+            </button>
+          )}
           <button
             onClick={() => setActiveSection("reminders")}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
@@ -2396,6 +2412,15 @@ const OperationsManagement = () => {
               )}
             </div>
           </div>
+        )}
+
+        {activeSection === "autofill" && operatorEmail && (
+          <AutofillAnswers
+            apiBaseUrl={API_BASE_URL}
+            clientEmail={userDetails?.email || ""}
+            clientName={userDetails?.name || ""}
+            operatorEmail={operatorEmail}
+          />
         )}
 
         {/* No second key: this whole panel only renders once Operations is
